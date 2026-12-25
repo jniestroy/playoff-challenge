@@ -1,0 +1,130 @@
+/* A January game in the snow: turf green, frost, and one thing in marker orange,
+   the down marker that shows how much a player is multiplied by. */
+@font-face { font-family: "Sofia Sans"; src: url("fonts/sofia-sans.woff2") format("woff2"); font-weight: 1 1000; font-display: swap; }
+@font-face { font-family: "Sofia Sans Extra Condensed"; src: url("fonts/sofia-sans-extra-condensed.woff2") format("woff2"); font-weight: 1 1000; font-display: swap; }
+
+:root {
+  --turf: #1c4a34;
+  --ink: #14261d;
+  --slate: #52665c;
+  --frost: #e9f0f2;
+  --yard: #bfcfd2;
+  --snow: #ffffff;
+  --marker: #f26a1b;
+  --alert: #a8231c;
+  --narrow: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--frost); color: var(--ink); font: 400 1rem/1.4 "Sofia Sans", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+h1, h2, p, ul, dl { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--marker); outline-offset: 2px; }
+main { max-width: 40rem; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
+.loading { padding: 2rem 1rem; color: var(--slate); text-align: center; }
+
+header { background: var(--turf); color: var(--snow); }
+header > * { max-width: 40rem; margin: 0 auto; padding-inline: 1rem; }
+header strong { display: block; padding-top: .8rem; font: 800 1.5rem/1 var(--narrow); }
+nav { display: flex; gap: 1.5rem; }
+nav button { padding: .7rem 0 .6rem; border: 0; border-bottom: 4px solid transparent; background: none; color: #cfe0d6; font-weight: 600; }
+nav button[aria-current] { color: var(--snow); border-color: var(--snow); }
+
+/* The down marker */
+.marker { display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1rem; flex: none; border-radius: 3px; background: var(--marker); color: var(--ink); font: 900 1.55rem/1 var(--narrow); }
+.marker.m1 { background: none; box-shadow: inset 0 0 0 2px var(--yard); color: var(--slate); }
+
+.title { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1rem; }
+.title > div { min-width: 0; }
+h1 { font: 800 2.25rem/.95 var(--narrow); overflow-wrap: anywhere; }
+.total { flex: none; color: var(--slate); }
+.total b { font: 800 2.25rem/.95 var(--narrow); color: var(--ink); }
+
+.rounds { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 2px solid var(--ink); }
+.rounds button { display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .5rem .1rem .45rem; border: 0; background: none; line-height: 1.1; }
+.rounds b { font: 800 1.5rem/1 var(--narrow); }
+.rounds span { font-size: .8rem; }
+.rounds button[aria-pressed="true"] { background: var(--ink); color: var(--snow); }
+.rounds button:disabled { color: #7d9088; }
+
+.note { display: flex; align-items: center; gap: .6rem; margin: .9rem 0; color: var(--slate); }
+.error { margin: .75rem 0; color: var(--alert); font-weight: 600; }
+
+/* Rows are ruled like yard lines: hash marks at both edges, a hairline between */
+.lineup { background: var(--snow); }
+.lineup li + li { border-top: 1px solid var(--yard); }
+.lineup li { position: relative; }
+.lineup li::before, .lineup li::after { content: ""; position: absolute; top: -2px; width: .55rem; height: 3px; background: var(--turf); }
+.lineup li::before { left: 0; } .lineup li::after { right: 0; }
+.lineup li:first-child::before, .lineup li:first-child::after { display: none; }
+.row { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; width: 100%; min-height: 4.1rem; padding: .65rem .85rem; border: 0; background: none; text-align: left; }
+button.row:hover, .picker li button:not(:disabled):hover { background: #f4f8f9; }
+.pos { font: 700 1.35rem/1 var(--narrow); color: var(--turf); }
+.who b { font-weight: 700; }
+.who em { margin-left: .4rem; color: var(--alert); font-style: normal; font-size: .85rem; font-weight: 600; }
+.who small { display: block; color: var(--slate); font-size: .875rem; line-height: 1.35; }
+.who small.line { color: var(--ink); }
+.who.empty { color: var(--slate); }
+button.row .who.empty { color: var(--turf); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.score { display: flex; align-items: center; gap: .6rem; }
+.score > span:last-child { min-width: 3.1rem; text-align: right; }
+.score b { font: 800 1.7rem/1 var(--narrow); font-variant-numeric: tabular-nums; }
+.score small { display: block; color: var(--slate); font-size: .8rem; white-space: nowrap; }
+.live .row { box-shadow: inset 4px 0 0 var(--turf); }
+
+.rules { margin-top: 1.5rem; }
+.rules summary { font-weight: 700; cursor: pointer; }
+.rules p { margin: .6rem 0; max-width: 60ch; }
+.rules dt { margin-top: .5rem; font-weight: 700; }
+.rules dd { margin: 0; color: var(--slate); }
+
+.link { padding: .3rem 0; border: 0; background: none; color: var(--turf); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.quiet { margin-top: 1.5rem; color: var(--slate); }
+.danger { color: var(--alert); }
+.primary { padding: .8rem 1.2rem; border: 0; border-radius: 3px; background: var(--turf); color: var(--snow); font-weight: 700; }
+.primary:disabled { opacity: .6; }
+
+.standings { width: 100%; border-collapse: collapse; background: var(--snow); font-variant-numeric: tabular-nums; }
+.standings th { padding: .5rem .35rem; border-bottom: 2px solid var(--ink); color: var(--slate); font-weight: 600; font-size: .875rem; text-align: right; }
+.standings td { padding: .55rem .35rem; border-bottom: 1px solid var(--yard); text-align: right; }
+.standings :is(th, td):first-child { width: 2rem; padding-left: .7rem; text-align: left; }
+.standings :is(th, td):nth-child(2) { text-align: left; }
+.standings td:nth-child(2) { overflow-wrap: anywhere; }
+.standings :is(th, td):last-child { padding-right: .7rem; }
+.standings td:last-child b { font: 800 1.6rem/1 var(--narrow); }
+.standings .rd { color: var(--slate); font-size: .875rem; }
+.standings .me { background: #dfeae3; }
+
+.auth { max-width: 24rem; padding-top: 3rem; }
+.auth h1 { font-size: 3.4rem; margin-bottom: .7rem; }
+.ladder { display: flex; align-items: end; gap: .4rem; margin: 1.4rem 0 1.8rem; }
+.ladder .marker:nth-child(2) { height: 2.7rem; } .ladder .marker:nth-child(3) { height: 3.3rem; } .ladder .marker:nth-child(4) { height: 3.9rem; }
+.ladder .marker { min-width: 2.6rem; }
+form { display: grid; gap: .9rem; }
+label { display: grid; gap: .25rem; font-weight: 600; }
+input { width: 100%; padding: .7rem .75rem; border: 1px solid var(--slate); border-radius: 3px; background: var(--snow); font-size: 1rem; }
+form .link { justify-self: start; }
+
+.picker { width: 100%; max-width: 40rem; height: 88dvh; max-height: none; margin: auto auto 0; padding: 0; border: 0; border-radius: 6px 6px 0 0; background: var(--snow); color: inherit; }
+.picker::backdrop { background: rgb(20 38 29 / .55); }
+.sheet { display: flex; flex-direction: column; height: 100%; padding: 1rem 1rem max(.75rem, env(safe-area-inset-bottom)); }
+.head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
+h2 { font: 800 1.7rem/1 var(--narrow); }
+.sheet .note { margin: 0 0 .75rem; }
+.sheet ul { flex: 1; overflow-y: auto; margin: .6rem -1rem 0; border-top: 1px solid var(--yard); }
+.sheet li button { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; align-items: center; gap: .6rem; width: 100%; padding: .6rem 1rem; border: 0; border-bottom: 1px solid var(--yard); background: none; text-align: left; }
+.sheet li button:disabled { opacity: .55; }
+.sheet li button[aria-current] { background: #dfeae3; }
+.sheet li .error { padding: 1rem; }
+.team { font: 700 1.35rem/1 var(--narrow); color: var(--turf); }
+.locked { color: var(--slate); font-size: .875rem; }
+
+.toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); margin: 0; padding: .7rem 1.1rem; border-radius: 3px; background: var(--ink); color: var(--snow); font-weight: 600; z-index: 10; }
+
+@media (max-width: 26rem) {
+  .standings .rd { padding-inline: .2rem; }
+  .row { padding-inline: .8rem .7rem; gap: .5rem; }
+}

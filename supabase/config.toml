@@ -1,0 +1,8 @@
+project_id = "playoff-challenge"
+
+[auth.email]
+enable_confirmations = false
+
+# The sync function checks the secret key itself.
+[functions.sync]
+verify_jwt = false
