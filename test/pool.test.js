@@ -11,7 +11,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 async function pool() {
   const db = new PGlite();
   await db.exec(read("./supabase_stub.sql"));
-  await db.exec(read("../supabase/migrations/20261225000000_init.sql"));
+  await db.exec(read("../supabase/migrations/20261225213940_init.sql"));
   const as = async (role, claims, sql, args) => db.transaction(async (tx) => {
     await tx.exec(`set local role ${role}`);
     await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
@@ -44,31 +44,37 @@ test("a full postseason", async (t) => {
   const sync = (mode, options) => runSync(mode, { ...feeds(options), rpc: p.rpc });
 
   await t.test("picks stay closed until every matchup is set", async () => {
-    await sync("full", { tbd: [1, 2, 3, 5] });
-    await assert.rejects(p.pick(mom, "QB", "NE-QB1"), /matchups are set|not available/);
+    await sync("full", { tbd: [1, 2, 3, 4] });
+    await assert.rejects(p.pick(mom, "AFC-QB", "NE-QB1"), /matchups are set|not available/);
   });
 
   await t.test("the field is the 12 Wild Card teams plus the two byes", async () => {
-    await sync("full", { tbd: [2, 3, 5] });
+    await sync("full", { tbd: [2, 3, 4] });
     const teams = await p.query(mom, "select distinct team from available_players order by 1");
     assert.equal(teams.length, 14);
-    assert.ok(!teams.some((r) => ["IND", "WAS"].includes(r.team)));
+    assert.ok(!teams.some((r) => ["IND", "WAS", "KC"].includes(r.team)));
+    const byes = await p.query(mom, "select id from teams where seed = 1 order by 1");
+    assert.deepEqual(byes.map((r) => r.id), ["DEN", "SEA"]);
   });
 
   await t.test("lineup rules", async () => {
-    await assert.rejects(p.pick(mom, "QB", "NE-RB1"), /plays RB, not QB/);
+    assert.equal((await p.query(mom, "select * from slots")).length, 16);
+    await assert.rejects(p.pick(mom, "AFC-QB", "NE-RB1"), /plays RB, not QB/);
+    await assert.rejects(p.pick(mom, "AFC-QB", "SEA-QB1"), /for AFC players/);
+    await assert.rejects(p.pick(mom, "NFC-QB", "NE-QB1"), /for NFC players/);
     await assert.rejects(p.pick(mom, "FLEX", "NE-RB1"), /does not exist/);
-    await p.pick(mom, "RB1", "SEA-RB1");
-    await assert.rejects(p.pick(mom, "RB2", "SEA-RB1"), /already in your lineup/);
-    for (const [slot, id] of [["QB", "NE-QB1"], ["RB2", "LAR-RB1"], ["WR1", "PIT-WR1"], ["WR2", "SEA-WR1"], ["TE", "GB-TE1"], ["K", "SEA-K1"], ["DEF", "NE"]]) {
+    await p.pick(mom, "NFC-RB1", "SEA-RB1");
+    await assert.rejects(p.pick(mom, "NFC-RB2", "SEA-RB1"), /already in your lineup/);
+    for (const [slot, id] of [["AFC-QB", "NE-QB1"], ["NFC-RB2", "LAR-RB1"], ["AFC-WR1", "PIT-WR1"], ["NFC-WR1", "SEA-WR1"],
+      ["NFC-TE", "GB-TE1"], ["NFC-K", "SEA-K1"], ["AFC-DEF", "NE"]]) {
       await p.pick(mom, slot, id);
     }
-    await p.pick(dad, "QB", "LAR-QB1");
-    await p.pick(dad, "RB1", "PIT-RB1");
+    await p.pick(dad, "NFC-QB", "LAR-QB1");
+    await p.pick(dad, "AFC-RB1", "PIT-RB1");
   });
 
   await t.test("nobody can write tables directly or read hidden picks", async () => {
-    await assert.rejects(p.query(dad, "insert into picks values ($1, 1, 'TE', 'NE-TE1')", [dad]), /permission denied/);
+    await assert.rejects(p.query(dad, "insert into picks values ($1, 1, 'AFC-TE', 'NE-TE1')", [dad]), /permission denied/);
     await assert.rejects(p.query(dad, "update picks set player_id = 'NE-QB2'"), /permission denied/);
     await assert.rejects(p.query(dad, "update settings set fake_now = null"), /permission denied/);
     await assert.rejects(p.query(dad, "select apply_stats(1, '[]')"), /permission denied/);
@@ -82,64 +88,64 @@ test("a full postseason", async (t) => {
 
   await t.test("each player locks at his own kickoff", async () => {
     await p.at("2026-01-10T22:00Z"); // Rams at Panthers under way
-    await sync("live", { tbd: [2, 3, 5], live: { 401772979: [14, 7] } });
-    await assert.rejects(p.pick(dad, "QB", "NE-QB1"), /spot is locked/);
-    await assert.rejects(p.clear(dad, "QB"), /spot is locked/);
-    await assert.rejects(p.pick(late, "QB", "LAR-QB1"), /is locked/);
-    await p.pick(late, "QB", "NE-QB1");
-    await p.pick(late, "RB1", "SEA-RB1"); // bye teams stay open until Monday's game
+    await sync("live", { tbd: [2, 3, 4], playing: ["LA@CAR"] });
+    await assert.rejects(p.pick(dad, "NFC-QB", "SEA-QB1"), /spot is locked/);
+    await assert.rejects(p.clear(dad, "NFC-QB"), /spot is locked/);
+    await assert.rejects(p.pick(late, "NFC-QB", "LAR-QB1"), /is locked/);
+    await p.pick(late, "AFC-QB", "NE-QB1");
+    await p.pick(late, "NFC-RB1", "SEA-RB1"); // bye teams stay open until Monday's game
     const seen = await p.lineup(mom, 1, dad);
-    assert.deepEqual(Object.keys(seen), ["RB2"]); // only the Rams back has kicked off
-    assert.equal(seen.RB2.status, "in");
-    assert.equal(Number(seen.RB2.points), EXPECTED.RB);
+    assert.deepEqual(Object.keys(seen), ["NFC-RB2"]); // only the Rams back has kicked off
+    assert.equal(seen["NFC-RB2"].status, "in");
+    assert.equal(Number(seen["NFC-RB2"].points), EXPECTED.RB);
   });
 
   await t.test("after the round: survivors carry over, losers drop, byes scored nothing", async () => {
     await p.at("2026-01-13T06:00Z");
-    await sync("live", { tbd: [2, 3, 5] });
+    await sync("live", { tbd: [2, 3, 4] });
     const one = await p.lineup(mom, 1);
-    assert.equal(Number(one.RB1.points), 0); // Seattle bye
-    assert.equal(Number(one.QB.points), EXPECTED.QB);
-    assert.equal(Number(one.DEF.points), 3 + 2 + 2 + 6 + 7); // 3 allowed
+    assert.equal(Number(one["NFC-RB1"].points), 0); // Seattle bye
+    assert.equal(Number(one["AFC-QB"].points), EXPECTED.QB);
+    assert.equal(Number(one["AFC-DEF"].points), 3 + 2 + 2 + 6 + 7); // 3 allowed
     const two = await p.lineup(mom, 2);
-    assert.deepEqual(Object.keys(two).sort(), ["DEF", "K", "QB", "RB1", "RB2", "WR2"]); // lost PIT and GB
+    assert.deepEqual(Object.keys(two).sort(), ["AFC-DEF", "AFC-QB", "NFC-K", "NFC-RB1", "NFC-RB2", "NFC-WR1"]); // lost PIT and GB
     assert.ok(Object.values(two).every((x) => x.multiplier === 2));
-    await assert.rejects(p.pick(mom, "TE", "DEN-TE1"), /matchups are set/);
+    await assert.rejects(p.pick(mom, "AFC-TE", "DEN-TE1"), /matchups are set/);
   });
 
   await t.test("round 2: replacements start at 1x, a removed player is not brought back", async () => {
-    await sync("hourly", { tbd: [3, 5] });
-    await assert.rejects(p.pick(mom, "WR1", "PIT-WR2"), /out of the playoffs/);
-    await p.pick(mom, "WR1", "DEN-WR1");
-    await p.pick(mom, "TE", "SEA-TE1");
-    await p.clear(mom, "K");
-    await sync("hourly", { tbd: [3, 5] });
-    assert.equal((await p.lineup(mom, 2)).K, undefined);
-    await p.pick(mom, "K", "NE-K1");
-    // Trade slots: Seattle's receiver keeps his streak wherever he sits.
-    await p.clear(mom, "WR2"); await p.clear(mom, "WR1");
-    await p.pick(mom, "WR1", "SEA-WR1"); await p.pick(mom, "WR2", "DEN-WR1");
+    await sync("hourly", { tbd: [3, 4] });
+    await assert.rejects(p.pick(mom, "AFC-WR1", "PIT-WR2"), /out of the playoffs/);
+    await p.pick(mom, "AFC-WR1", "DEN-WR1");
+    await p.pick(mom, "NFC-TE", "SEA-TE1");
+    await p.clear(mom, "NFC-K");
+    await sync("hourly", { tbd: [3, 4] });
+    assert.equal((await p.lineup(mom, 2))["NFC-K"], undefined);
+    await p.pick(mom, "AFC-K", "NE-K1");
+    // Move Seattle's receiver to the other spot: his streak goes with him.
+    await p.clear(mom, "NFC-WR1");
+    await p.pick(mom, "NFC-WR2", "SEA-WR1");
     await p.at("2026-01-19T06:00Z");
-    await sync("live", { tbd: [3, 5] });
+    await sync("live", { tbd: [3, 4] });
     const two = await p.lineup(mom, 2);
-    assert.equal(two.WR1.multiplier, 2);
-    assert.equal(Number(two.WR1.points), EXPECTED.WR * 2);
-    assert.equal(two.WR2.multiplier, 1);
-    assert.equal(two.K.multiplier, 1);
+    assert.equal(two["NFC-WR2"].multiplier, 2);
+    assert.equal(Number(two["NFC-WR2"].points), EXPECTED.WR * 2);
+    assert.equal(two["AFC-WR1"].multiplier, 1);
+    assert.equal(two["AFC-K"].multiplier, 1);
   });
 
   await t.test("conference round and Super Bowl reach 3x and 4x", async () => {
-    await sync("hourly", { tbd: [5] });
+    await sync("hourly", { tbd: [4] });
     await p.at("2026-01-26T06:00Z");
-    await sync("live", { tbd: [5] });
+    await sync("live", { tbd: [4] });
     await sync("hourly");
     await p.at("2026-02-09T06:00Z");
     await sync("live");
     const four = await p.lineup(mom, 4);
     assert.deepEqual(Object.fromEntries(Object.entries(four).map(([slot, x]) => [slot, x.multiplier])),
-      { QB: 4, RB1: 4, WR1: 4, TE: 3, K: 3, DEF: 4 });
-    assert.equal(Number(four.QB.points), EXPECTED.QB * 4);
-    await assert.rejects(p.pick(mom, "RB2", "SEA-RB2"), /locked/);
+      { "AFC-QB": 4, "AFC-DEF": 4, "AFC-K": 3, "NFC-RB1": 4, "NFC-WR2": 4, "NFC-TE": 3 });
+    assert.equal(Number(four["AFC-QB"].points), EXPECTED.QB * 4);
+    await assert.rejects(p.pick(mom, "NFC-RB2", "SEA-RB2"), /locked/);
     assert.equal((await p.query(mom, "select pool_state() as s"))[0].s.open, false);
   });
 
@@ -165,27 +171,27 @@ test("live syncs stay small and never refetch the player list", async () => {
   const p = await pool();
   await p.db.query("select reset_pool(2025, '2026-01-10T22:00Z')");
   await runSync("full", { ...feeds(), rpc: p.rpc });
-  const { getJson, calls } = feeds();
-  await runSync("live", { getJson, rpc: p.rpc });
-  assert.equal(calls.length, 2); // one scoreboard, one stats file
+  const { calls, ...feed } = feeds();
+  await runSync("live", { ...feed, rpc: p.rpc });
+  assert.equal(calls.length, 2); // the schedule and one stats file
   assert.ok(!calls.some((c) => c.includes("/players/")));
 });
 
 test("players load the hour the bracket is set, and only once", async () => {
   const p = await pool();
   await p.db.query("select reset_pool(2025, '2026-01-05T04:00Z')");
-  await runSync("full", { ...feeds({ tbd: [1, 2, 3, 5] }), rpc: p.rpc });
-  const set = await runSync("hourly", { ...feeds({ tbd: [2, 3, 5] }), rpc: p.rpc });
+  await runSync("full", { ...feeds({ tbd: [1, 2, 3, 4] }), rpc: p.rpc });
+  const set = await runSync("hourly", { ...feeds({ tbd: [2, 3, 4] }), rpc: p.rpc });
   assert.equal(set.players, 14 * 18); // 17 players and a defense for all 14 teams
-  assert.equal((await runSync("hourly", { ...feeds({ tbd: [2, 3, 5] }), rpc: p.rpc })).players, 0);
+  assert.equal((await runSync("hourly", { ...feeds({ tbd: [2, 3, 4] }), rpc: p.rpc })).players, 0);
 });
 
-test("per-conference rosters work by editing the slots table", async () => {
+test("a spot with no conference takes a player from any team", async () => {
   const p = await pool();
   await p.db.query("select reset_pool(2025, '2026-01-10T12:00Z')");
-  await p.db.exec("insert into slots values ('QB-NFC', 'QB', 'NFC', 9)");
-  const u = await p.signUp("Two QBs");
+  await p.db.exec("insert into slots values ('ANY-QB', 'QB', null, 17)");
+  const u = await p.signUp("Extra QB");
   await runSync("full", { ...feeds(), rpc: p.rpc });
-  await assert.rejects(p.pick(u, "QB-NFC", "NE-QB1"), /for NFC players/);
-  await p.pick(u, "QB-NFC", "SEA-QB1");
+  await p.pick(u, "ANY-QB", "NE-QB1");
+  await p.pick(u, "ANY-QB", "SEA-QB1");
 });

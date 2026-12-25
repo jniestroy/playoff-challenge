@@ -53,6 +53,9 @@ h1 { font: 800 2.25rem/.95 var(--narrow); overflow-wrap: anywhere; }
 .note { display: flex; align-items: center; gap: .6rem; margin: .9rem 0; color: var(--slate); }
 .error { margin: .75rem 0; color: var(--alert); font-weight: 600; }
 
+.conference { margin: 1.4rem 0 .5rem; }
+.rounds + .conference { margin-top: 1.1rem; }
+
 /* Rows are ruled like yard lines: hash marks at both edges, a hairline between */
 .lineup { background: var(--snow); }
 .lineup li + li { border-top: 1px solid var(--yard); }

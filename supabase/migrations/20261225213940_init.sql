@@ -20,17 +20,19 @@ create table public.rounds (
 insert into public.rounds (round, name, games) values
   (1, 'Wild Card', 6), (2, 'Divisional', 4), (3, 'Conference', 2), (4, 'Super Bowl', 1);
 
--- The roster. To play one full set per conference instead, add rows with
--- conference = 'AFC' / 'NFC' (null means any team). The site follows this table.
+-- The roster: one full set per conference, 16 players. The site follows this table.
+-- A null conference means a player from any team.
 create table public.slots (
   slot       text primary key,
   position   text not null check (position in ('QB', 'RB', 'WR', 'TE', 'K', 'DEF')),
   conference text check (conference in ('AFC', 'NFC')),
   sort       int not null
 );
-insert into public.slots (slot, position, sort) values
-  ('QB', 'QB', 1), ('RB1', 'RB', 2), ('RB2', 'RB', 3), ('WR1', 'WR', 4),
-  ('WR2', 'WR', 5), ('TE', 'TE', 6), ('K', 'K', 7), ('DEF', 'DEF', 8);
+insert into public.slots (slot, position, conference, sort)
+select conference || '-' || slot, position, conference, first + sort
+  from (values ('AFC', 0), ('NFC', 8)) as c (conference, first)
+ cross join (values ('QB', 'QB', 1), ('RB1', 'RB', 2), ('RB2', 'RB', 3), ('WR1', 'WR', 4),
+                    ('WR2', 'WR', 5), ('TE', 'TE', 6), ('K', 'K', 7), ('DEF', 'DEF', 8)) as s (slot, position, sort);
 
 -- One row per login. The email itself stays private in auth.users.
 create table public.users (
@@ -47,13 +49,13 @@ create table public.teams (
 );
 
 create table public.games (
-  id         text primary key,    -- ESPN event id
+  id         text primary key,    -- nflverse game id
   round      int not null references public.rounds (round),
   home       text not null references public.teams (id),
   away       text not null references public.teams (id),
   kickoff    timestamptz not null,
   status     text not null default 'pre' check (status in ('pre', 'in', 'final')),
-  detail     text,                -- "Q3 4:12"
+  detail     text,                -- optional note, e.g. the quarter
   home_score int,
   away_score int,
   winner     text references public.teams (id)

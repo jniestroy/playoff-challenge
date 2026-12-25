@@ -11,11 +11,13 @@ async function rpc(name: string, args?: Record<string, unknown>) {
   if (error) throw new Error(`${name}: ${error.message}`);
   return data;
 }
-async function getJson(url: string) {
+async function get(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${res.status} from ${url}`);
-  return res.json();
+  return res;
 }
+const getText = async (url: string) => (await get(url)).text();
+const getJson = async (url: string) => (await get(url)).json();
 
 Deno.serve(async (req) => {
   try {
@@ -25,7 +27,7 @@ Deno.serve(async (req) => {
       return new Response("Not allowed", { status: 401 });
     }
     const { mode = "live" } = await req.json().catch(() => ({})) as { mode?: Mode };
-    const result = await runSync(mode, { getJson, rpc });
+    const result = await runSync(mode, { getText, getJson, rpc });
     console.log(result);
     return Response.json(result);
   } catch (err) {

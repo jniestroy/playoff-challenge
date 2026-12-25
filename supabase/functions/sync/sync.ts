@@ -1,57 +1,106 @@
-// Pulls ESPN (schedule, scores, seeds) and Sleeper (players, stats), turns them
-// into rows, and hands the rows to Postgres. Neither API needs a key.
+// Pulls the schedule and final scores from nflverse (open data on GitHub) and players
+// and stats from Sleeper, turns them into rows, and hands the rows to Postgres.
+// Neither needs a key.
 import { defenseLine, playerLine, scoreDefense, scorePlayer } from "./scoring.ts";
 
-const ESPN = "https://site.api.espn.com/apis";
+const SCHEDULE = "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv";
 const SLEEPER = "https://api.sleeper.app/v1";
 const POSITIONS = ["QB", "RB", "WR", "TE", "K", "DEF"];
+const ROUNDS: Record<string, number> = { WC: 1, DIV: 2, CON: 3, SB: 4 };
 
-// ESPN's postseason week 4 is the Pro Bowl, so the Super Bowl is week 5.
-const ESPN_WEEK: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 5 };
-// Team codes follow Sleeper. Washington is the one that differs.
-const ESPN_TO_SLEEPER: Record<string, string> = { WSH: "WAS" };
-const code = (abbreviation: string) => ESPN_TO_SLEEPER[abbreviation] ?? abbreviation;
+// Team codes follow Sleeper. nflverse calls the Rams LA.
+const code = (team: string) => (team === "LA" ? "LAR" : team);
+const CONFERENCES: Record<string, Record<string, string>> = {
+  AFC: {
+    BAL: "Baltimore Ravens", BUF: "Buffalo Bills", CIN: "Cincinnati Bengals", CLE: "Cleveland Browns",
+    DEN: "Denver Broncos", HOU: "Houston Texans", IND: "Indianapolis Colts", JAX: "Jacksonville Jaguars",
+    KC: "Kansas City Chiefs", LAC: "Los Angeles Chargers", LV: "Las Vegas Raiders", MIA: "Miami Dolphins",
+    NE: "New England Patriots", NYJ: "New York Jets", PIT: "Pittsburgh Steelers", TEN: "Tennessee Titans",
+  },
+  NFC: {
+    ARI: "Arizona Cardinals", ATL: "Atlanta Falcons", CAR: "Carolina Panthers", CHI: "Chicago Bears",
+    DAL: "Dallas Cowboys", DET: "Detroit Lions", GB: "Green Bay Packers", LAR: "Los Angeles Rams",
+    MIN: "Minnesota Vikings", NO: "New Orleans Saints", NYG: "New York Giants", PHI: "Philadelphia Eagles",
+    SEA: "Seattle Seahawks", SF: "San Francisco 49ers", TB: "Tampa Bay Buccaneers", WAS: "Washington Commanders",
+  },
+};
 
 // deno-lint-ignore no-explicit-any
 type Json = any;
 export type Mode = "live" | "hourly" | "full";
 export interface Deps {
+  getText: (url: string) => Promise<string>;
   getJson: (url: string) => Promise<Json>;
   rpc: (name: string, args?: Record<string, unknown>) => Promise<Json>;
 }
 
-export function toTeams(standings: Json) {
-  return standings.children.flatMap((conf: Json) =>
-    conf.standings.entries.map((e: Json) => ({
-      id: code(e.team.abbreviation),
-      name: e.team.displayName,
-      conference: conf.abbreviation,
-      seed: e.stats.find((s: Json) => s.name === "playoffSeed")?.value ?? null,
-    }))
-  );
+export interface Game {
+  id: string;
+  type: string; // REG, WC, DIV, CON or SB
+  kickoff: string;
+  home: string;
+  away: string;
+  home_score: number | null; // filled in only once the game is over
+  away_score: number | null;
 }
 
-export function toGames(scoreboard: Json, round: number, known: Set<string>) {
-  return scoreboard.events.flatMap((event: Json) => {
-    const sides = event.competitions[0].competitors;
-    const home = sides.find((c: Json) => c.homeAway === "home");
-    const away = sides.find((c: Json) => c.homeAway === "away");
-    const [h, a] = [code(home.team.abbreviation), code(away.team.abbreviation)];
-    if (!known.has(h) || !known.has(a)) return []; // matchup still TBD
-    const { state, completed, shortDetail } = event.status.type;
-    const status = completed ? "final" : state === "in" ? "in" : "pre";
-    return [{
-      id: event.id,
-      round,
-      home: h,
-      away: a,
-      kickoff: event.date,
-      status,
-      detail: status === "in" ? shortDetail ?? null : null,
-      home_score: status === "pre" ? null : Number(home.score),
-      away_score: status === "pre" ? null : Number(away.score),
-      winner: status !== "final" ? null : home.winner ? h : away.winner ? a : null,
-    }];
+export function readSchedule(csv: string, season: number): Game[] {
+  const lines = csv.split("\n");
+  const columns = lines[0].trim().split(",");
+  const at = (name: string) => columns.indexOf(name);
+  const [id, type, day, time, away, awayScore, home, homeScore] = [
+    "game_id", "game_type", "gameday", "gametime", "away_team", "away_score", "home_team", "home_score",
+  ].map(at);
+  const number = (s: string) => (s === "" || s === "NA" ? null : Number(s));
+  return lines.filter((l) => l.startsWith(`${season}_`)).map((l) => {
+    const c = l.split(",");
+    return {
+      id: c[id],
+      type: c[type],
+      // Times are Eastern, and every playoff game falls in standard time.
+      kickoff: `${c[day]}T${/^\d\d:\d\d$/.test(c[time]) ? c[time] : "13:00"}:00-05:00`,
+      home: code(c[home]),
+      away: code(c[away]),
+      home_score: number(c[homeScore]),
+      away_score: number(c[awayScore]),
+    };
+  });
+}
+
+// The schedule doesn't list seeds, but only the two teams with a first-round bye need
+// one: in each conference, the best record among teams with no Wild Card game.
+export function toTeams(schedule: Game[]) {
+  const wildCard = schedule.filter((g) => g.type === "WC");
+  const playing = new Set(wildCard.flatMap((g) => [g.home, g.away]));
+  const winRate = (team: string) => {
+    const played = schedule.filter((g) => g.type === "REG" && g.home_score !== null && [g.home, g.away].includes(team));
+    const wins = played.reduce((n, g) => {
+      const margin = (g.home_score! - g.away_score!) * (g.home === team ? 1 : -1);
+      return n + (margin > 0 ? 1 : margin === 0 ? 0.5 : 0);
+    }, 0);
+    return played.length ? wins / played.length : -1;
+  };
+  return Object.entries(CONFERENCES).flatMap(([conference, teams]) => {
+    const resting = Object.keys(teams).filter((t) => !playing.has(t));
+    const top = wildCard.length === 6 ? resting.sort((a, b) => winRate(b) - winRate(a))[0] : null;
+    return Object.entries(teams).map(([id, name]) => ({ id, name, conference, seed: id === top ? 1 : null }));
+  });
+}
+
+export function toGames(schedule: Game[], now = Date.now()) {
+  return schedule.filter((g) => g.type in ROUNDS).map((g) => {
+    const final = g.home_score !== null && g.away_score !== null;
+    return {
+      id: g.id,
+      round: ROUNDS[g.type],
+      home: g.home,
+      away: g.away,
+      kickoff: g.kickoff,
+      status: final ? "final" : Date.parse(g.kickoff) <= now ? "in" : "pre",
+      home_score: g.home_score,
+      away_score: g.away_score,
+      winner: final ? (g.home_score! > g.away_score! ? g.home : g.away) : null,
+    };
   });
 }
 
@@ -78,22 +127,14 @@ export function toStats(stats: Json) {
     );
 }
 
-export async function runSync(mode: Mode, { getJson, rpc }: Deps) {
+export async function runSync(mode: Mode, { getText, getJson, rpc }: Deps) {
   const before = await rpc("sync_state");
   const season = before.season;
 
-  let known = new Set<string>(before.teams);
-  if (mode !== "live") {
-    const teams = toTeams(await getJson(`${ESPN}/v2/sports/football/nfl/standings?season=${season}&seasontype=2`));
-    await rpc("apply_teams", { p: teams });
-    known = new Set(teams.map((t: Json) => t.id));
-  }
-
-  const rounds = mode === "live" ? [before.round] : [1, 2, 3, 4];
-  const boards = await Promise.all(rounds.map((r) =>
-    getJson(`${ESPN}/site/v2/sports/football/nfl/scoreboard?seasontype=3&week=${ESPN_WEEK[r]}&dates=${season}`)
-  ));
-  const games = boards.flatMap((board, i) => toGames(board, rounds[i], known));
+  const schedule = readSchedule(await getText(SCHEDULE), season);
+  if (!schedule.length) throw new Error(`No ${season} games in the schedule file`);
+  await rpc("apply_teams", { p: toTeams(schedule) });
+  const games = toGames(schedule);
   await rpc("apply_games", { p: games });
 
   const after = await rpc("sync_state");
@@ -102,7 +143,7 @@ export async function runSync(mode: Mode, { getJson, rpc }: Deps) {
   const field = new Set<string>(after.field);
   const newTeams = after.field.some((id: string) => !before.field.includes(id));
   let players = 0;
-  if (mode === "full" || (mode === "hourly" && newTeams && field.size === 14)) {
+  if (field.size === 14 && (mode === "full" || newTeams)) {
     for (const position of POSITIONS) {
       const rows = toPlayers(await getJson(`${SLEEPER}/players/nfl?position=${position}&active=true`), position, field);
       await rpc("apply_players", { p: rows });

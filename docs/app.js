@@ -21,7 +21,6 @@ const pts = (n) => Number(n).toFixed(2).replace(/\.?0+$/, "") || "0";
 const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 const versus = (p) => (p.opponent ? `${p.at_home ? "vs" : "at"} ${p.opponent}` : "bye this round");
 const marker = (n, label = `${n} times points`) => h("span", { class: `marker m${n}`, role: "img", "aria-label": label }, `${n}×`);
-const slotLabel = (s) => (s.conference ? `${s.position} ${s.conference}` : s.position);
 
 let toastTimer;
 function toast(message) {
@@ -67,7 +66,7 @@ function showAuth(mode = "signin", keep = {}) {
 
   app.replaceChildren(h("main", { class: "auth" },
     h("h1", {}, "Playoff Challenge"),
-    h("p", {}, "Pick eight players for the NFL playoffs. Keep one while his team keeps winning and his points grow every round."),
+    h("p", {}, "Pick eight AFC and eight NFC players for the playoffs. Keep one while his team keeps winning and his points grow every round."),
     h("div", { class: "ladder", "aria-hidden": "true" }, [1, 2, 3, 4].map((n) => marker(n))),
     form));
 }
@@ -155,7 +154,11 @@ async function lineupPage() {
       h("p", { class: "total" }, h("b", {}, pts(total)), " this round")),
     roundTabs(),
     note && h("p", { class: "note" }, note),
-    h("ul", { class: "lineup" }, S.slots.map((slot) => row(slot, bySlot.get(slot.slot), editable, own || !current))),
+    [...new Set(S.slots.map((s) => s.conference))].map((conference) => [
+      conference && h("h2", { class: "conference" }, conference),
+      h("ul", { class: "lineup" }, S.slots.filter((s) => s.conference === conference)
+        .map((slot) => row(slot, bySlot.get(slot.slot), editable, own || !current))),
+    ]),
     own && rules(),
     own && h("button", { class: "link quiet", onclick: () => api.signOut().catch((e) => toast(e.message)) }, "Sign out"),
   ];
@@ -164,8 +167,8 @@ async function lineupPage() {
 function gameText(p) {
   if (!p.opponent) return versus(p);
   if (p.status === "pre") return `${versus(p)}, ${when(p.kickoff)}`;
+  if (p.status === "in") return `${versus(p)}, ${p.detail ?? "playing now"}`;
   const score = `${p.team_score}–${p.opponent_score}`;
-  if (p.status === "in") return `${versus(p)}, ${score}, ${p.detail ?? "live"}`;
   return `${versus(p)}, ${p.team_score > p.opponent_score ? "won" : "lost"} ${score}`;
 }
 
@@ -173,7 +176,7 @@ function row(slot, p, editable, showEmpty) {
   const canEdit = editable && !p?.locked;
   const body = p
     ? [
-      h("span", { class: "pos" }, slotLabel(slot)),
+      h("span", { class: "pos" }, slot.position),
       h("span", { class: "who" },
         h("b", {}, p.name), p.injury && h("em", {}, p.injury),
         h("small", {}, `${p.team}${p.opponent ? "" : ","} ${gameText(p)}`),
@@ -183,7 +186,7 @@ function row(slot, p, editable, showEmpty) {
         h("span", {}, h("b", {}, pts(p.points)), p.multiplier > 1 && p.opponent && p.status !== "pre" && h("small", {}, `${pts(p.base)} × ${p.multiplier}`))),
     ]
     : [
-      h("span", { class: "pos" }, slotLabel(slot)),
+      h("span", { class: "pos" }, slot.position),
       h("span", { class: "who empty" }, canEdit ? "Choose a player" : showEmpty ? "Empty" : "Not shown yet"),
     ];
   return h("li", { class: p?.status === "in" ? "live" : null },
@@ -224,7 +227,7 @@ async function openPicker(slot, current) {
   const close = () => dialog.close();
   const dialog = h("dialog", { class: "picker", onclose: () => dialog.remove(), onclick: (e) => e.target === dialog && close() },
     h("div", { class: "sheet" },
-      h("div", { class: "head" }, h("h2", {}, `Choose a ${slotLabel(slot)}`), h("button", { class: "link", onclick: close }, "Close")),
+      h("div", { class: "head" }, h("h2", {}, `Choose ${slot.conference ? `an ${slot.conference}` : "a"} ${slot.position}`), h("button", { class: "link", onclick: close }, "Close")),
       current && h("p", { class: "note" },
         current.multiplier > 1 && marker(current.multiplier),
         h("span", {}, current.multiplier > 1

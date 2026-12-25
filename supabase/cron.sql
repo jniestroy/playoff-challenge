@@ -3,7 +3,7 @@
 -- makes its own random token and the sync function checks it.
 
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 select vault.create_secret('https://YOUR-PROJECT-REF.supabase.co', 'project_url');
 select vault.create_secret(gen_random_uuid()::text || gen_random_uuid()::text, 'sync_token');
