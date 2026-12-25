@@ -47,8 +47,10 @@ const sum = (s: Stats, table: Record<string, number>) =>
   Object.entries(table).reduce((t, [key, value]) => t + (s[key] ?? 0) * value, 0);
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+const fifties = (s: Stats) => s.fgm_50p ?? (s.fgm_50_59 ?? 0) + (s.fgm_60p ?? 0);
+
 export function scorePlayer(s: Stats): number {
-  const long = s.fgm_50p ?? 0;
+  const long = fifties(s);
   const short = (s.fgm ?? 0) - long;
   return round2(sum(s, PLAYER_POINTS) + short * FIELD_GOAL + long * FIELD_GOAL_50_PLUS);
 }
@@ -76,6 +78,7 @@ export function playerLine(s: Stats): string {
     ...count(twoPt, "2-pt"),
     ...count(s.fum_lost, "fumble lost", "fumbles lost"),
     ...count(s.fgm, "FG", "FGs"),
+    ...count(fifties(s), "from 50+"),
     ...count(s.xpm, "XP", "XPs"),
   ].join(", ");
 }

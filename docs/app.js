@@ -19,7 +19,7 @@ function h(tag, props = {}, ...kids) {
 }
 const pts = (n) => Number(n).toFixed(2).replace(/\.?0+$/, "") || "0";
 const when = (iso) => new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-const versus = (p) => (p.opponent ? `${p.at_home ? "vs" : "at"} ${p.opponent}` : "Bye this round");
+const versus = (p) => (p.opponent ? `${p.at_home ? "vs" : "at"} ${p.opponent}` : "bye this round");
 const marker = (n, label = `${n} times points`) => h("span", { class: `marker m${n}`, role: "img", "aria-label": label }, `${n}×`);
 const slotLabel = (s) => (s.conference ? `${s.position} ${s.conference}` : s.position);
 
@@ -137,13 +137,13 @@ async function lineupPage() {
   const missing = S.slots.length - picks.length;
 
   let note = null;
-  if (own && current && !S.state.open) {
+  if (own && current && !S.state.set) {
     note = S.state.round === 1
       ? "Picks open when the regular season ends and the playoff matchups are set."
       : "The next round opens once all of its matchups are set. Your surviving players are already carried over.";
   } else if (editable && missing) {
     note = `${missing} ${missing === 1 ? "spot" : "spots"} to fill. Each player locks at his own kickoff.`;
-  } else if (!own && missing) {
+  } else if (!own && current && missing) {
     note = "Other people's picks show up when that player's game kicks off.";
   }
 
@@ -155,7 +155,7 @@ async function lineupPage() {
       h("p", { class: "total" }, h("b", {}, pts(total)), " this round")),
     roundTabs(),
     note && h("p", { class: "note" }, note),
-    h("ul", { class: "lineup" }, S.slots.map((slot) => row(slot, bySlot.get(slot.slot), editable, own))),
+    h("ul", { class: "lineup" }, S.slots.map((slot) => row(slot, bySlot.get(slot.slot), editable, own || !current))),
     own && rules(),
     own && h("button", { class: "link quiet", onclick: () => api.signOut().catch((e) => toast(e.message)) }, "Sign out"),
   ];
@@ -169,22 +169,22 @@ function gameText(p) {
   return `${versus(p)}, ${p.team_score > p.opponent_score ? "won" : "lost"} ${score}`;
 }
 
-function row(slot, p, editable, own) {
+function row(slot, p, editable, showEmpty) {
   const canEdit = editable && !p?.locked;
   const body = p
     ? [
       h("span", { class: "pos" }, slotLabel(slot)),
       h("span", { class: "who" },
         h("b", {}, p.name), p.injury && h("em", {}, p.injury),
-        h("small", {}, `${p.team} ${gameText(p)}`),
+        h("small", {}, `${p.team}${p.opponent ? "" : ","} ${gameText(p)}`),
         p.line && h("small", { class: "line" }, p.line)),
       h("span", { class: "score" },
         marker(p.multiplier),
-        h("span", {}, h("b", {}, pts(p.points)), p.multiplier > 1 && h("small", {}, `${pts(p.base)} × ${p.multiplier}`))),
+        h("span", {}, h("b", {}, pts(p.points)), p.multiplier > 1 && p.opponent && p.status !== "pre" && h("small", {}, `${pts(p.base)} × ${p.multiplier}`))),
     ]
     : [
       h("span", { class: "pos" }, slotLabel(slot)),
-      h("span", { class: "who empty" }, canEdit ? "Choose a player" : own ? "Empty" : "Not shown yet"),
+      h("span", { class: "who empty" }, canEdit ? "Choose a player" : showEmpty ? "Empty" : "Not shown yet"),
     ];
   return h("li", { class: p?.status === "in" ? "live" : null },
     canEdit

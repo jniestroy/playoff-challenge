@@ -140,6 +140,7 @@ test("a full postseason", async (t) => {
       { QB: 4, RB1: 4, WR1: 4, TE: 3, K: 3, DEF: 4 });
     assert.equal(Number(four.QB.points), EXPECTED.QB * 4);
     await assert.rejects(p.pick(mom, "RB2", "SEA-RB2"), /locked/);
+    assert.equal((await p.query(mom, "select pool_state() as s"))[0].s.open, false);
   });
 
   await t.test("standings add up, and a hand correction flows through", async () => {
@@ -166,8 +167,17 @@ test("live syncs stay small and never refetch the player list", async () => {
   await runSync("full", { ...feeds(), rpc: p.rpc });
   const { getJson, calls } = feeds();
   await runSync("live", { getJson, rpc: p.rpc });
-  assert.equal(calls.length, 3); // seeds, one scoreboard, one stats file
+  assert.equal(calls.length, 2); // one scoreboard, one stats file
   assert.ok(!calls.some((c) => c.includes("/players/")));
+});
+
+test("players load the hour the bracket is set, and only once", async () => {
+  const p = await pool();
+  await p.db.query("select reset_pool(2025, '2026-01-05T04:00Z')");
+  await runSync("full", { ...feeds({ tbd: [1, 2, 3, 5] }), rpc: p.rpc });
+  const set = await runSync("hourly", { ...feeds({ tbd: [2, 3, 5] }), rpc: p.rpc });
+  assert.equal(set.players, 14 * 18); // 17 players and a defense for all 14 teams
+  assert.equal((await runSync("hourly", { ...feeds({ tbd: [2, 3, 5] }), rpc: p.rpc })).players, 0);
 });
 
 test("per-conference rosters work by editing the slots table", async () => {

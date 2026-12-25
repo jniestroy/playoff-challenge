@@ -3,6 +3,6 @@ project_id = "playoff-challenge"
 [auth.email]
 enable_confirmations = false
 
-# The sync function checks the secret key itself.
+# The sync function checks its own token (see cron.sql).
 [functions.sync]
 verify_jwt = false

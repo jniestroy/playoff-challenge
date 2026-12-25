@@ -82,9 +82,12 @@ export async function runSync(mode: Mode, { getJson, rpc }: Deps) {
   const before = await rpc("sync_state");
   const season = before.season;
 
-  const teams = toTeams(await getJson(`${ESPN}/v2/sports/football/nfl/standings?season=${season}&seasontype=2`));
-  if (mode === "full") await rpc("apply_teams", { p: teams });
-  const known = new Set<string>(teams.map((t: Json) => t.id));
+  let known = new Set<string>(before.teams);
+  if (mode !== "live") {
+    const teams = toTeams(await getJson(`${ESPN}/v2/sports/football/nfl/standings?season=${season}&seasontype=2`));
+    await rpc("apply_teams", { p: teams });
+    known = new Set(teams.map((t: Json) => t.id));
+  }
 
   const rounds = mode === "live" ? [before.round] : [1, 2, 3, 4];
   const boards = await Promise.all(rounds.map((r) =>
@@ -94,9 +97,12 @@ export async function runSync(mode: Mode, { getJson, rpc }: Deps) {
   await rpc("apply_games", { p: games });
 
   const after = await rpc("sync_state");
+  // Sleeper asks for at most one player download a day, so only the daily run gets
+  // them, plus the one time the playoff field changes (the night the bracket is set).
+  const field = new Set<string>(after.field);
+  const newTeams = after.field.some((id: string) => !before.field.includes(id));
   let players = 0;
-  if (mode === "full") {
-    const field = new Set<string>(after.field);
+  if (mode === "full" || (mode === "hourly" && newTeams && field.size === 14)) {
     for (const position of POSITIONS) {
       const rows = toPlayers(await getJson(`${SLEEPER}/players/nfl?position=${position}&active=true`), position, field);
       await rpc("apply_players", { p: rows });

@@ -139,7 +139,10 @@ create function public.pool_state() returns json
 language sql stable set search_path = '' as $$
   select json_build_object(
     'round', public.current_round(),
-    'open', public.picks_open(),
+    'open', public.picks_open() and exists (          -- something can still be picked
+      select 1 from public.games
+       where round = public.current_round() and kickoff > public.app_now()),
+    'set', public.picks_open(),
     'now', public.app_now(),
     'live', exists (select 1 from public.games where status = 'in'))
 $$;
@@ -307,6 +310,7 @@ language sql stable set search_path = '' as $$
   select json_build_object(
     'season', (select season from public.settings),
     'round', public.current_round(),
+    'teams', (select coalesce(json_agg(id), '[]'::json) from public.teams),
     'started', (select coalesce(json_agg(distinct round order by round), '[]'::json)
                   from public.games where status <> 'pre'),
     'field', (select coalesce(json_agg(id), '[]'::json) from public.teams t
