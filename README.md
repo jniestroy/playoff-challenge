@@ -1,7 +1,7 @@
 # Playoff Challenge
 
-A family version of the old NFL.com game. Pick a QB, 2 RB, 2 WR, TE, K and DEF
-from each conference, 16 players in all. Keep a player while his team keeps winning and his points count 1×, 2×, 3×, then 4×.
+A family version of the old NFL.com game. Pick a QB, 2 RB, 2 WR, TE, K and DEF for the
+playoffs. Keep a player while his team keeps winning and his points count 1×, 2×, 3×, then 4×.
 PPR scoring. One shared pool: anyone who makes a login on the site is in it.
 
 - `docs/` is the website, served by GitHub Pages. Plain HTML, CSS and JavaScript, no build step.
@@ -54,6 +54,29 @@ select reset_pool(2026);                          -- back to the real season
 select run_sync('full');
 ```
 
+## Backing up and restoring lineups
+
+Everyone's picks are saved automatically 10 minutes before each kickoff, again at kickoff, daily
+when something changed, and before any reset or restore. To put them back, use the SQL editor:
+
+```sql
+select * from backup_list;                          -- find the backup you want
+select restore_lineups(12);                         -- put everyone back to backup 12
+select restore_lineups(12, 'Team name');            -- or just one team
+select backup_lineups();                            -- save one by hand
+```
+
+A restore saves the current lineups first and tells you how to undo it. It leaves rounds later than
+the backup alone. The backups live in the same Supabase project, so they cover mistakes and bugs but
+not losing the project itself. For a copy outside Supabase, run this and use the export button above
+the results:
+
+```sql
+select b.id, b.kind, x.* from lineup_backups b,
+  jsonb_to_recordset(b.picks) as x(team_name text, round int, slot text, player text, team text, player_id text, user_id uuid)
+where b.id = (select max(id) from lineup_backups);
+```
+
 ## Running it
 
 - **Someone forgot their password** (SQL editor):
@@ -67,8 +90,8 @@ select run_sync('full');
 - **Remove someone**: delete them under Authentication > Users. Their picks go too.
 - **Close sign-ups** once everyone is in: Authentication > Sign In / Providers > Allow new users to sign up.
 - **Change scoring**: edit `supabase/functions/sync/scoring.ts`, redeploy, and update the text in `docs/app.js`.
-- **Change the roster**: edit the `slots` table before picks open. Leave `conference` empty for a
-  spot that can hold a player from any team.
+- **Change the roster**: edit the `slots` table before picks open. `conference` is empty for a spot
+  that can hold a player from any team; set it to `AFC` or `NFC` to limit the spot.
 - **Check the sync**: Edge Functions > sync > Logs.
 - **Before the Super Bowl**: free Supabase projects pause after a quiet week, and there are two weeks
   with no games. The hourly sync should keep it awake, but open the site that week to be sure.

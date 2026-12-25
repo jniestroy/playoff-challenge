@@ -38,5 +38,9 @@ $$);
 select cron.schedule('sync-hourly', '7 * * * *', $$ select public.run_sync('hourly') $$);
 select cron.schedule('sync-daily', '23 10 * * *', $$ select public.run_sync('full') $$);
 
+-- Save everyone's lineups around each kickoff, and daily when something changed.
+select cron.schedule('backup-kickoffs', '* * * * *', $$ select public.backup_tick() $$);
+select cron.schedule('backup-daily', '30 9 * * *', $$ select public.backup_lineups('daily') $$);
+
 -- First load, now.
 select public.run_sync('full');

@@ -66,7 +66,7 @@ function showAuth(mode = "signin", keep = {}) {
 
   app.replaceChildren(h("main", { class: "auth" },
     h("h1", {}, "Playoff Challenge"),
-    h("p", {}, "Pick eight AFC and eight NFC players for the playoffs. Keep one while his team keeps winning and his points grow every round."),
+    h("p", {}, "Pick eight players for the NFL playoffs. Keep one while his team keeps winning and his points grow every round."),
     h("div", { class: "ladder", "aria-hidden": "true" }, [1, 2, 3, 4].map((n) => marker(n))),
     form));
 }
