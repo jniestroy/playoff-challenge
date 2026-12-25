@@ -93,8 +93,9 @@ where b.id = (select max(id) from lineup_backups);
 - **Change the roster**: edit the `slots` table before picks open. `conference` is empty for a spot
   that can hold a player from any team; set it to `AFC` or `NFC` to limit the spot.
 - **Check the sync**: Edge Functions > sync > Logs.
-- **Before the Super Bowl**: free Supabase projects pause after a quiet week, and there are two weeks
-  with no games. The hourly sync should keep it awake, but open the site that week to be sure.
+- **Staying awake**: free Supabase projects pause after a week with too little activity. The hourly sync
+  makes real requests all year, which should be plenty. Supabase emails the owner about a week before
+  pausing a project, and a paused one can be restored with its data for up to a year.
 - **Next year**: `select reset_pool(2027); select run_sync('full');`
 
 Sleeper's stats feed is free but undocumented, so it could change without notice. ESPN's feed is not

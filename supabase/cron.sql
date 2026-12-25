@@ -42,5 +42,10 @@ select cron.schedule('sync-daily', '23 10 * * *', $$ select public.run_sync('ful
 select cron.schedule('backup-kickoffs', '* * * * *', $$ select public.backup_tick() $$);
 select cron.schedule('backup-daily', '30 9 * * *', $$ select public.backup_lineups('daily') $$);
 
+-- These jobs log every run. Keep a week of that log so it never fills the free storage.
+select cron.schedule('tidy-job-history', '45 9 * * *', $$
+  delete from cron.job_run_details where start_time < now() - interval '7 days'
+$$);
+
 -- First load, now.
 select public.run_sync('full');
